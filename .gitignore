@@ -1,0 +1,18 @@
+# Secrets. The watch skill resolves GROQ_API_KEY / OPENAI_API_KEY from the
+# environment, then ~/.config/watch/.env, then ./.env — that last fallback means
+# a project-local .env here would hold a live key. Never commit one.
+.env
+.env.local
+!.env.example
+
+# Python bytecode (the vendored watch skill ships .py scripts)
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# local Claude Code settings
+.claude/settings.local.json
