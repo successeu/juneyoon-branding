@@ -7,12 +7,27 @@
 #
 # Idempotent: safe to re-run. Installs nothing that is already present.
 #
-#   bash scripts/install-video-tools.sh
+#   bash scripts/install-video-tools.sh              # install + reachability probe
+#   bash scripts/install-video-tools.sh --no-probe   # skip the network probe
 
 set -euo pipefail
 
+PROBE=1
+[[ "${1:-}" == "--no-probe" ]] && PROBE=0
+
 log() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m==> warning:\033[0m %s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Returns 0 if the host answered anything at the HTTP layer (even 401/403 from the
+# API itself), 1 if the connection never got that far. An unauthenticated request
+# to a models endpoint returns 401 when reachable, which is the success signal
+# here — we are testing egress, not credentials.
+probe_endpoint() {
+  local url="$1" code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>/dev/null || true)"
+  [[ -n "$code" && "$code" != "000" ]]
+}
 
 # --- ffmpeg / ffprobe -------------------------------------------------------
 # Needed by: watch, hyperframes (encode step).
@@ -54,6 +69,40 @@ elif have pip3; then
 else
   echo "Need uv or pip3 to install yt-dlp." >&2
   exit 1
+fi
+
+# --- Whisper API reachability ----------------------------------------------
+# watch uploads extracted audio to Groq (preferred) or OpenAI when a video has no
+# native captions. Some environments — Claude Code web sessions among them — deny
+# those hosts by egress policy, and the failure surfaces only after the download
+# and frame extraction have already run. Probe up front instead.
+#
+# A blocked host is NOT fixable from here: a proxy 403 is an organization policy
+# denial, and routing around it is not an option. Ask for an allowlist entry.
+if [[ "$PROBE" == "1" ]]; then
+  if probe_endpoint "https://api.groq.com/openai/v1/models"; then
+    log "api.groq.com reachable — watch can transcribe with GROQ_API_KEY set"
+  elif probe_endpoint "https://api.openai.com/v1/models"; then
+    warn "api.groq.com unreachable, but api.openai.com is up."
+    printf '    Force the working backend:  --whisper openai  (needs OPENAI_API_KEY)\n'
+  else
+    warn "Neither api.groq.com nor api.openai.com is reachable from here."
+    cat <<'NOTE'
+    Videos WITH native captions still work: yt-dlp pulls the subtitles and no API
+    call is made. Videos WITHOUT captions come back frames-only.
+
+    Setting an API key will not change this — the key resolves fine, then the
+    request fails at the network. Confirm the cause with:
+
+        curl -sS "$HTTPS_PROXY/__agentproxy/status"
+
+    A 403 there is an org egress-policy denial. The fix is an allowlist entry for
+    api.groq.com, which an admin makes; do not try to route around it. Until then
+    run watch with --no-whisper to skip the attempt cleanly.
+NOTE
+  fi
+else
+  log "skipping reachability probe (--no-probe)"
 fi
 
 # --- Transcription: not installed here -------------------------------------
