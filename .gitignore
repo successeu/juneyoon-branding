@@ -1,0 +1,11 @@
+# Python bytecode (the vendored watch skill ships .py scripts)
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# local Claude Code settings
+.claude/settings.local.json
