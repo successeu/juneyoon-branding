@@ -19,8 +19,7 @@ Upstream ships this as a Claude Code marketplace plugin:
 That install is per-machine/per-account — it follows *you* across projects but isn't in
 the repo, so it doesn't exist in a fresh clone or in a Claude Code web session (whose
 container is ephemeral). Copying `skills/watch/` in as a **project skill** makes `/watch`
-available to anyone working in this repo, matching how `.claude/skills/watch-video/`
-is already handled here.
+available to anyone working in this repo.
 
 The plugin install is still the better option on your own laptop. Both work; they're
 just different scopes.
@@ -58,9 +57,12 @@ SETUP_COMPLETE=true
 ```
 
 Without a key the skill still works — you get frames plus native captions when the
-platform provides them, and frames-only when it doesn't. Note this differs from the
-older `watch-video` skill in this repo, which transcribes locally via `whisper.cpp`
-and sends nothing outbound.
+platform provides them, and frames-only when it doesn't.
+
+Note the privacy implication of the keyed path: when captions are missing, extracted
+audio leaves the machine for Groq or OpenAI. Only audio, never the video itself, and
+only when `--no-whisper` is not set. If a video must not leave the machine, run with
+`--no-whisper` and accept frames-only.
 
 ## Updating
 

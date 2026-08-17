@@ -7,19 +7,15 @@
 #
 # Idempotent: safe to re-run. Installs nothing that is already present.
 #
-#   bash scripts/install-video-tools.sh            # ffmpeg + yt-dlp  (watch skill)
-#   bash scripts/install-video-tools.sh --whisperx # also whisperX    (large, ~7 GB)
+#   bash scripts/install-video-tools.sh
 
 set -euo pipefail
-
-WITH_WHISPERX=0
-[[ "${1:-}" == "--whisperx" ]] && WITH_WHISPERX=1
 
 log() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # --- ffmpeg / ffprobe -------------------------------------------------------
-# Needed by: watch, watch-video, hyperframes (encode step).
+# Needed by: watch, hyperframes (encode step).
 #
 # Deliberately a package install, not a source build from github.com/FFmpeg/FFmpeg.
 # The skills need the `ffmpeg`/`ffprobe` *binaries* on PATH; a from-source build
@@ -44,7 +40,7 @@ else
 fi
 
 # --- yt-dlp ----------------------------------------------------------------
-# Needed by: watch, watch-video (download + native captions).
+# Needed by: watch (download + native captions).
 # Installed from PyPI rather than apt on purpose: distro builds go stale fast and
 # YouTube extraction breaks when they do.
 if have yt-dlp; then
@@ -60,40 +56,17 @@ else
   exit 1
 fi
 
-# --- whisperX (optional) ---------------------------------------------------
-# NOT required by any skill currently in this repo:
-#   - watch       transcribes via the Groq / OpenAI Whisper API
-#   - watch-video transcribes locally via whisper.cpp
-# whisperX is a third, independent path (faster-whisper + forced alignment +
-# optional diarization). Installed on request; wire it in yourself if you want it.
-if [[ "$WITH_WHISPERX" == "1" ]]; then
-  if have whisperx; then
-    log "whisperx present: $(whisperx --version 2>&1 | head -1)"
-  elif have uv; then
-    log "installing whisperX (pulls torch — several GB, several minutes)"
-    uv tool install whisperx
-  else
-    echo "Need uv to install whisperX in an isolated environment." >&2
-    exit 1
-  fi
-
-  cat <<'NOTE'
-
-  whisperX model downloads come from huggingface.co at first run.
-  If you are in a Claude Code web session, that host may be blocked by the
-  egress policy — the install succeeds but the first transcription fails with
-  a proxy 403. Check with:
-
-      curl -sS "$HTTPS_PROXY/__agentproxy/status"
-
-  Do not try to route around a 403; it is an org policy denial. Run whisperX
-  where huggingface.co is reachable, or pre-populate ~/.cache/huggingface.
-
-  Speaker diarization additionally needs a Hugging Face token and acceptance
-  of the gated pyannote model terms:  whisperx --hf_token <token> --diarize
-
-NOTE
-fi
+# --- Transcription: not installed here -------------------------------------
+# Deliberately absent. `watch` transcribes through the Groq / OpenAI Whisper API,
+# configured by key in ~/.config/watch/.env (or a GROQ_API_KEY env var), so it
+# needs no local ASR install. hyperframes' `media-use` resolves its own local ASR
+# (Parakeet, falling back to whisper.cpp built by the CLI on first use).
+#
+# whisperX was evaluated and dropped: it duplicated both paths, and its models
+# download from huggingface.co, which some environments block by egress policy
+# (a proxy 403 that must not be routed around). If you do want it:
+#   uv tool install whisperx
+# then wire it into a skill yourself — nothing here calls it.
 
 # --- Node (hyperframes) ----------------------------------------------------
 if have node; then
@@ -109,7 +82,7 @@ fi
 
 log "done"
 printf '\nInstalled:\n'
-for t in ffmpeg ffprobe yt-dlp whisperx node; do
+for t in ffmpeg ffprobe yt-dlp node; do
   if have "$t"; then printf '  %-9s %s\n' "$t" "$(command -v "$t")"
   else printf '  %-9s (absent)\n' "$t"; fi
 done

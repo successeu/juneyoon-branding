@@ -59,6 +59,7 @@ the floor, not the recommended setup.
 | --- | --- |
 | Node.js 22+ | needed for `npx hyperframes` |
 | FFmpeg | shared with the `watch` skill — see `scripts/install-video-tools.sh` |
+| Local ASR (optional) | `media-use` prefers Parakeet, falling back to whisper.cpp built by the CLI on first use — independent of `watch`'s API-based transcription |
 | Headless Chrome | `hyperframes browser` / `hyperframes doctor` resolves it |
 
 No API keys and no per-render fees; rendering is local (optional AWS Lambda / Cloud
@@ -68,11 +69,10 @@ Note this environment already has Chromium at `/opt/pw-browsers/chromium`
 (`PLAYWRIGHT_BROWSERS_PATH`). If `hyperframes doctor` reports a missing browser,
 point it there rather than downloading another copy.
 
-## Relationship to the `watch` skills
+## Relationship to the `watch` skill
 
-No overlap in direction: `watch` / `watch-video` **read** video (frames +
-transcript in), HyperFrames **writes** it (HTML in, MP4 out). They do share
-FFmpeg.
+No overlap in direction: `watch` **reads** video (frames + transcript in),
+HyperFrames **writes** it (HTML in, MP4 out). They do share FFmpeg.
 
 Be aware the router's description claims a broad mandate — *"Mandatory entry
 point… for any request to make, create, edit, animate, or render a video"* and
