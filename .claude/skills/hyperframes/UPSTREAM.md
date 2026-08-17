@@ -60,14 +60,59 @@ the floor, not the recommended setup.
 | Node.js 22+ | needed for `npx hyperframes` |
 | FFmpeg | shared with the `watch` skill — see `scripts/install-video-tools.sh` |
 | Local ASR (optional) | `media-use` prefers Parakeet, falling back to whisper.cpp built by the CLI on first use — independent of `watch`'s API-based transcription |
-| Headless Chrome | `hyperframes browser` / `hyperframes doctor` resolves it |
+| Headless Chrome | `npx hyperframes browser ensure` — wired into `scripts/install-video-tools.sh` |
 
 No API keys and no per-render fees; rendering is local (optional AWS Lambda / Cloud
 Run paths exist but are opt-in).
 
-Note this environment already has Chromium at `/opt/pw-browsers/chromium`
-(`PLAYWRIGHT_BROWSERS_PATH`). If `hyperframes doctor` reports a missing browser,
-point it there rather than downloading another copy.
+Run `npx hyperframes doctor` for a full readiness report. Optional items it flags —
+whisper-cpp, Kokoro TTS, MusicGen — are only needed for `media-use`'s local audio
+generation, not for rendering.
+
+## Known environment traps
+
+Both of these were hit and verified in a Claude Code web session. Neither is a
+misinstall; both are environment limits that produce *misleading success*.
+
+### Chrome is a fresh ~115 MB download per container
+
+`hyperframes browser ensure` resolves or downloads its own Chrome Headless Shell into
+`~/.cache/hyperframes`. It does **not** reuse a Playwright Chromium already present
+under `$PLAYWRIGHT_BROWSERS_PATH`, and exposes no override to point at one — the
+`browser` subcommand takes only `ensure` / `path` / `clear`. Since that cache is
+container-local, an ephemeral session re-downloads it every time.
+`install-video-tools.sh` handles this; `--no-chrome` skips it.
+
+Without Chrome, `lint` and `check` still work — only `render` and `preview` fail.
+
+### A blocked CDN silently strips every animation
+
+`hyperframes init` scaffolds an `index.html` that loads GSAP from
+`cdn.jsdelivr.net`. If that host is blocked by egress policy — as it is in Claude
+Code web sessions, along with `unpkg.com` — the render still **exits 0** and writes a
+valid MP4. It just has no animation, and the only signal is one line:
+
+```
+[sub_timeline_script_failure] A sub-composition timeline script failed to load
+```
+
+Fix by vendoring GSAP from npm (`registry.npmjs.org` is reachable):
+
+```bash
+npm install gsap
+```
+
+then in `index.html`:
+
+```html
+<!-- was: <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script> -->
+<script src="./node_modules/gsap/dist/gsap.min.js"></script>
+```
+
+Confirmed working: after the swap the warning disappears, the log reports
+`pollSubCompositionTimelines complete (ready)`, and a GSAP opacity tween measurably
+progresses across the output frames. The same applies to any other CDN asset a
+composition pulls — fonts, Lottie JSON, Three.js — so prefer local files throughout.
 
 ## Relationship to the `watch` skill
 

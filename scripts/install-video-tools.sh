@@ -7,13 +7,21 @@
 #
 # Idempotent: safe to re-run. Installs nothing that is already present.
 #
-#   bash scripts/install-video-tools.sh              # install + reachability probe
-#   bash scripts/install-video-tools.sh --no-probe   # skip the network probe
+#   bash scripts/install-video-tools.sh              # install + reachability probes
+#   bash scripts/install-video-tools.sh --no-probe   # skip the network probes
+#   bash scripts/install-video-tools.sh --no-chrome  # skip the 115 MB Chrome fetch
 
 set -euo pipefail
 
 PROBE=1
-[[ "${1:-}" == "--no-probe" ]] && PROBE=0
+CHROME=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-probe)  PROBE=0 ;;
+    --no-chrome) CHROME=0 ;;
+    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 
 log() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m==> warning:\033[0m %s\n' "$*"; }
@@ -101,8 +109,54 @@ if [[ "$PROBE" == "1" ]]; then
     run watch with --no-whisper to skip the attempt cleanly.
 NOTE
   fi
+
+  # hyperframes' `init` scaffold loads GSAP from cdn.jsdelivr.net. When that host is
+  # blocked the render still exits 0 — it just emits [sub_timeline_script_failure]
+  # and produces a static video with no animation. Easy to miss, so probe for it.
+  if probe_endpoint "https://cdn.jsdelivr.net/npm/gsap/package.json"; then
+    log "cdn.jsdelivr.net reachable — scaffolded compositions can load GSAP from CDN"
+  else
+    warn "cdn.jsdelivr.net unreachable — hyperframes animations will silently no-op."
+    cat <<'NOTE'
+    `hyperframes init` writes an index.html with a CDN <script> tag for GSAP. With
+    that host blocked the render still SUCCEEDS but drops every animation, warning
+    only "[sub_timeline_script_failure] A sub-composition timeline script failed to
+    load". Vendor GSAP from npm instead (registry.npmjs.org is reachable):
+
+        npm install gsap
+
+    then in index.html replace the CDN tag with:
+
+        <script src="./node_modules/gsap/dist/gsap.min.js"></script>
+
+    Verify: the warning disappears and the render log shows
+    "pollSubCompositionTimelines complete (ready)".
+NOTE
+  fi
 else
-  log "skipping reachability probe (--no-probe)"
+  log "skipping reachability probes (--no-probe)"
+fi
+
+# --- Chrome for hyperframes rendering --------------------------------------
+# hyperframes renders through headless Chrome. It does NOT reuse a Playwright
+# Chromium already on the box (e.g. under $PLAYWRIGHT_BROWSERS_PATH) — it resolves
+# or downloads its own ~115 MB Chrome Headless Shell into ~/.cache/hyperframes.
+# That cache is container-local, so in an ephemeral web session this is a fresh
+# download every time. `ensure` is idempotent and a no-op once the cache is warm;
+# `--no-chrome` skips it when you only need the watch skill.
+if [[ "$CHROME" == "1" ]]; then
+  if ! have node; then
+    warn "node absent — skipping Chrome fetch; hyperframes needs Node 22+ to render"
+  elif CHROME_PATH="$(npx --yes hyperframes@latest browser path 2>/dev/null)" \
+       && [[ -n "$CHROME_PATH" ]]; then
+    log "hyperframes Chrome present: $CHROME_PATH"
+  else
+    log "fetching Chrome Headless Shell for hyperframes (~115 MB)"
+    npx --yes hyperframes@latest browser ensure \
+      || warn "browser ensure failed — hyperframes can still lint/check, but not render"
+  fi
+else
+  log "skipping Chrome fetch (--no-chrome)"
 fi
 
 # --- Transcription: not installed here -------------------------------------
@@ -135,3 +189,7 @@ for t in ffmpeg ffprobe yt-dlp node; do
   if have "$t"; then printf '  %-9s %s\n' "$t" "$(command -v "$t")"
   else printf '  %-9s (absent)\n' "$t"; fi
 done
+if [[ "$CHROME" == "1" ]] && have node; then
+  HF_CHROME="$(npx --yes hyperframes@latest browser path 2>/dev/null || true)"
+  printf '  %-9s %s\n' "chrome" "${HF_CHROME:-(absent — hyperframes cannot render)}"
+fi
